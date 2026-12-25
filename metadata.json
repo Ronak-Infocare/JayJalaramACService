@@ -1,0 +1,6 @@
+{
+  "name": "AeroCool — A.C. Repairing Management System",
+  "description": "Enterprise A.C. service and repair ERP platform connecting Customer Booking, Technician Field Operations, Automated Dispatch, Wallet & Commission Ledger, Payments, Penalties, and Analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
