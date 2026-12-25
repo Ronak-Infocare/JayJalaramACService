@@ -57,12 +57,23 @@ export function formatAuthError(error: unknown): string {
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/operation-not-allowed':
       return 'Email & password sign-in is not enabled on this project yet. Please use Continue with Google above.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      return `Sign-in is blocked because "${host}" is not listed under Authorized domains in Firebase Authentication settings. Add this domain in the Firebase Console (Authentication → Settings → Authorized domains) and retry.`;
+    }
     default:
       return error instanceof Error ? error.message : 'Unable to sign in right now. Please try again.';
   }
 }
 
 export const logOut = () => signOut(auth);
+
+export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/+$/, '') || '';
+
+export function apiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   await auth.authStateReady();
@@ -76,5 +87,5 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  return fetch(input, { ...init, headers });
+  return fetch(apiUrl(input), { ...init, headers });
 }

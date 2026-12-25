@@ -24,7 +24,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { auth, signInWithGoogle, logOut, authFetch, formatAuthError } from './lib/firebase.ts';
+import { auth, signInWithGoogle, logOut, authFetch, apiUrl, formatAuthError } from './lib/firebase.ts';
 import { MAPS_API_KEY } from './lib/mapsQuota.ts';
 import {
   detectPortalFromLocation,
@@ -132,7 +132,7 @@ export default function App() {
 
   const loadCatalog = async () => {
     try {
-      const res = await fetch('/api/public/catalog');
+      const res = await fetch(apiUrl('/api/public/catalog'));
       if (res.ok) setCatalog(await res.json());
     } catch {
       // Keep UI resilient
@@ -151,13 +151,30 @@ export default function App() {
   const hydrateSession = async () => {
     try {
       const res = await authFetch('/api/me');
+      const contentType = res.headers.get('content-type') || '';
+      const isJson = contentType.includes('application/json');
+
       if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        setAuthError(j.error || 'Could not load user profile.');
+        const j = isJson ? await res.json().catch(() => ({})) : {};
+        if (!isJson && (res.status === 404 || res.status === 405)) {
+          setAuthError('Backend API (/api/me) was not found on this host. Ensure the Express server and database are deployed and connected.');
+        } else {
+          setAuthError(j.error || `Could not load user profile (HTTP ${res.status}).`);
+        }
+        setUser(null);
+        return;
+      }
+      if (!isJson) {
+        setAuthError('Backend API (/api/me) returned HTML instead of JSON. Point VITE_API_BASE_URL to your running backend server or deploy the full-stack app together.');
         setUser(null);
         return;
       }
       const j = await res.json();
+      if (!j?.user) {
+        setAuthError('User profile response was empty. Please try signing in again.');
+        setUser(null);
+        return;
+      }
       const profile: UserProfile = j.user;
       setUser(profile);
       setAuthError('');

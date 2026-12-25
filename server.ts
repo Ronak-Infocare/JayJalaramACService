@@ -30,9 +30,30 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Security headers suitable for iframe preview
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  const defaultAllowedOrigins = ['https://jay-jalaram-ac-services.vercel.app'];
+  const allowedRaw = process.env['CORS_ALLOWED_ORIGINS'] || '';
+  const origin = req.headers.origin;
+  if (origin) {
+    const envAllowed = allowedRaw
+      .split(',')
+      .map((s) => s.trim().replace(/\/+$/, ''))
+      .filter(Boolean);
+    const allowed = new Set([...defaultAllowedOrigins, ...envAllowed]);
+    if (allowed.has(origin.replace(/\/+$/, ''))) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+  }
   next();
 });
 
