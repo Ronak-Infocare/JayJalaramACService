@@ -2,6 +2,10 @@ export type PortalRole = 'customer' | 'technician' | 'admin';
 
 const ADMIN_ROLE_CODES = ['SUPER_ADMIN', 'ADMIN', 'COMPLAINT_MANAGER', 'ACCOUNTS_USER', 'SERVICE_MANAGER'];
 
+export const PUBLIC_APP_URL =
+  (import.meta.env.VITE_APP_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
+  'https://jay-jalaram-ac-services.vercel.app';
+
 export function isAdminRole(roleCode?: string | null): boolean {
   return Boolean(roleCode && ADMIN_ROLE_CODES.includes(roleCode));
 }
@@ -10,7 +14,17 @@ export function isCustomDomain(hostname: string): boolean {
   const h = hostname.toLowerCase();
   if (!h || h === 'localhost' || h === '127.0.0.1' || h === '0.0.0.0') return false;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return false;
-  if (h.endsWith('.run.app') || h.endsWith('.web.app') || h.endsWith('.firebaseapp.com') || h.endsWith('.local')) {
+  if (
+    h.endsWith('.run.app') ||
+    h.endsWith('.web.app') ||
+    h.endsWith('.firebaseapp.com') ||
+    h.endsWith('.vercel.app') ||
+    h.endsWith('.netlify.app') ||
+    h.endsWith('.onrender.com') ||
+    h.endsWith('.railway.app') ||
+    h.endsWith('.pages.dev') ||
+    h.endsWith('.local')
+  ) {
     return false;
   }
   return h.split('.').length >= 2;
@@ -55,13 +69,14 @@ export function getPortalPath(portal: PortalRole): string {
 }
 
 export function getPortalUrl(portal: PortalRole): string {
-  if (typeof window === 'undefined') return getPortalPath(portal);
-  const { protocol, hostname, origin } = window.location;
+  if (typeof window === 'undefined') return `${PUBLIC_APP_URL}${getPortalPath(portal)}`;
+  const { protocol, hostname } = window.location;
   if (isCustomDomain(hostname)) {
     const root = getRootDomain(hostname);
     return `${protocol}//${portal}.${root}`;
   }
-  return `${origin}${getPortalPath(portal)}`;
+  // Use path-based URLs on Vercel / Cloud Run / localhost (never broken admin.*.vercel.app subdomains).
+  return `${PUBLIC_APP_URL}${getPortalPath(portal)}`;
 }
 
 export function navigateToPortal(portal: PortalRole): void {

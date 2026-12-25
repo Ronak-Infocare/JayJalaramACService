@@ -183,9 +183,140 @@ async function loadAppUser(uid: string, email: string, displayName: string, phot
   };
 }
 
+// [TEMP DIRECT ACCESS] Set to false (or set env DISABLE_PREVIEW_AUTH=true) to restore mandatory Firebase login.
+const TEMP_DIRECT_ACCESS = true;
+
+async function loadDirectAccessUser(portalRaw: unknown): Promise<AppUser> {
+  const portal =
+    portalRaw === 'admin' || portalRaw === 'technician' || portalRaw === 'customer'
+      ? portalRaw
+      : 'customer';
+
+  if (portal === 'admin') {
+    const owner = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, INITIAL_OWNER_EMAIL))
+      .limit(1);
+    if (owner[0]) {
+      return loadAppUser(owner[0].uid, owner[0].email, owner[0].fullName, owner[0].avatarUrl ?? '');
+    }
+    return loadAppUser('preview-admin', INITIAL_OWNER_EMAIL, 'Admin User', '');
+  }
+
+  if (portal === 'technician') {
+    const allRoles = await db.select().from(roles);
+    const techRole = allRoles.find((r) => r.code === 'TECHNICIAN');
+    const techUid = 'preview-technician';
+    const techEmail = 'technician@aerocool.demo';
+
+    // Ensure the demo technician user has the TECHNICIAN role
+    const existingUser = await db.select().from(users).where(eq(users.uid, techUid)).limit(1);
+    let userRow = existingUser[0];
+    if (!userRow) {
+      const [inserted] = await db
+        .insert(users)
+        .values({
+          uid: techUid,
+          email: techEmail,
+          fullName: 'Kiran Desai',
+          mobile: '9825010103',
+          roleId: techRole?.id ?? null,
+          isActive: true,
+          lastLoginAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: users.uid,
+          set: { lastLoginAt: new Date(), updatedAt: new Date() },
+        })
+        .returning();
+      userRow = inserted;
+    } else if (techRole && userRow.roleId !== techRole.id) {
+      const [updated] = await db
+        .update(users)
+        .set({ roleId: techRole.id, updatedAt: new Date() })
+        .where(eq(users.id, userRow.id))
+        .returning();
+      userRow = updated;
+    }
+
+    // Link to the first verified active technician if not already linked
+    const alreadyLinked = await db
+      .select()
+      .from(technicians)
+      .where(eq(technicians.userId, userRow.id))
+      .limit(1);
+
+    if (!alreadyLinked[0]) {
+      const allTechs = await db.select().from(technicians);
+      const target =
+        allTechs.find((t) => t.isVerified && t.isActive && t.status === 'AVAILABLE' && !t.userId) ||
+        allTechs.find((t) => t.isVerified && t.isActive && !t.userId) ||
+        allTechs.find((t) => !t.userId);
+      if (target) {
+        await db
+          .update(technicians)
+          .set({ userId: userRow.id, updatedAt: new Date() })
+          .where(eq(technicians.id, target.id));
+        if (target.fullName && userRow.fullName !== target.fullName) {
+          await db
+            .update(users)
+            .set({ fullName: target.fullName, mobile: target.mobile, updatedAt: new Date() })
+            .where(eq(users.id, userRow.id));
+        }
+      }
+    }
+
+    return loadAppUser(techUid, techEmail, userRow.fullName, '');
+  }
+
+  // Customer portal direct access user
+  const allRoles = await db.select().from(roles);
+  const custRole = allRoles.find((r) => r.code === 'CUSTOMER');
+  const custUid = 'preview-customer';
+  const custEmail = 'customer@aerocool.demo';
+
+  const existingUser = await db.select().from(users).where(eq(users.uid, custUid)).limit(1);
+  if (!existingUser[0]) {
+    await db
+      .insert(users)
+      .values({
+        uid: custUid,
+        email: custEmail,
+        fullName: 'Rahul Mehta',
+        mobile: '9898011223',
+        roleId: custRole?.id ?? null,
+        isActive: true,
+        lastLoginAt: new Date(),
+      })
+      .onConflictDoNothing();
+  } else if (custRole && existingUser[0].roleId !== custRole.id) {
+    await db
+      .update(users)
+      .set({ roleId: custRole.id, updatedAt: new Date() })
+      .where(eq(users.id, existingUser[0].id));
+  }
+
+  return loadAppUser(custUid, custEmail, 'Rahul Mehta', '');
+}
+
 export const requireAuth = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   const authHeader = req.headers.authorization;
+  const directAccessEnabled = TEMP_DIRECT_ACCESS && process.env['DISABLE_PREVIEW_AUTH'] !== 'true';
+
+  // If no Firebase Bearer token is sent and temporary direct access is enabled, load the role user for the active portal URL.
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    if (directAccessEnabled) {
+      try {
+        req.appUser = await loadDirectAccessUser(req.headers['x-demo-portal']);
+        next();
+        return;
+      } catch (err) {
+        console.error('Direct access user error:', err);
+        res.status(500).json({ error: 'Unable to load preview user profile.' });
+        return;
+      }
+    }
     res.status(401).json({ error: 'Unauthorized: Missing authentication token' });
     return;
   }

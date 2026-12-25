@@ -10,6 +10,10 @@ import {
   signOut,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { detectPortalFromLocation } from './portalHost.ts';
+
+// [TEMP DIRECT ACCESS] Set to false to re-enable mandatory Firebase Google / Email login screens.
+export const TEMP_DIRECT_ACCESS = true;
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -78,12 +82,18 @@ export function apiUrl(path: string): string {
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   await auth.authStateReady();
   const user = auth.currentUser;
-  if (!user) {
+  const headers = new Headers(init.headers);
+
+  if (user) {
+    const token = await user.getIdToken();
+    headers.set('Authorization', `Bearer ${token}`);
+  } else if (TEMP_DIRECT_ACCESS) {
+    // [TEMP DIRECT ACCESS] Send active portal role header so backend loads real DB records without Firebase login.
+    headers.set('X-Demo-Portal', detectPortalFromLocation());
+  } else {
     throw new Error('Please sign in to continue.');
   }
-  const token = await user.getIdToken();
-  const headers = new Headers(init.headers);
-  headers.set('Authorization', `Bearer ${token}`);
+
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }

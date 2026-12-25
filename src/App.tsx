@@ -24,7 +24,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { APIProvider } from '@vis.gl/react-google-maps';
-import { auth, signInWithGoogle, logOut, authFetch, apiUrl, formatAuthError } from './lib/firebase.ts';
+import { auth, signInWithGoogle, logOut, authFetch, apiUrl, formatAuthError, TEMP_DIRECT_ACCESS } from './lib/firebase.ts';
 import { MAPS_API_KEY } from './lib/mapsQuota.ts';
 import {
   detectPortalFromLocation,
@@ -179,11 +179,13 @@ export default function App() {
       setUser(profile);
       setAuthError('');
 
-      // If a dedicated technician logs in on the root URL, route them seamlessly into the partner app.
-      const detected = detectPortalFromLocation();
-      if (profile.roleCode === 'TECHNICIAN' && !isAdminRole(profile.roleCode) && detected === 'customer') {
-        navigateToPortal('technician');
-        setRoutePortal('technician');
+      // When Firebase login is active and a technician signs in on root URL, route them to the partner app.
+      if (!TEMP_DIRECT_ACCESS) {
+        const detected = detectPortalFromLocation();
+        if (profile.roleCode === 'TECHNICIAN' && !isAdminRole(profile.roleCode) && detected === 'customer') {
+          navigateToPortal('technician');
+          setRoutePortal('technician');
+        }
       }
 
       const fetches: Promise<void>[] = [loadCatalog()];
@@ -201,7 +203,8 @@ export default function App() {
     window.addEventListener('gmp-quota-exceeded', onQuota);
     loadCatalog();
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
+      if (fbUser || TEMP_DIRECT_ACCESS) {
+        // [TEMP DIRECT ACCESS] Automatically load real portal user without blocking on Firebase login.
         await hydrateSession();
       } else {
         setUser(null);
@@ -213,6 +216,12 @@ export default function App() {
       unsub();
     };
   }, []);
+
+  useEffect(() => {
+    if (authReady && TEMP_DIRECT_ACCESS && !auth.currentUser) {
+      hydrateSession();
+    }
+  }, [routePortal]);
 
   const refreshProfile = async () => {
     try {
@@ -555,13 +564,15 @@ export default function App() {
                 <div className="mt-0.5 text-[11px] text-emerald-700 leading-none">Verified Partner</div>
               )}
             </div>
-            <button
-              onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </button>
+            {auth.currentUser && (
+              <button
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            )}
           </div>
         </header>
 
